@@ -23,6 +23,11 @@ import {
   createParallelPreset,
   solveCircuit,
 } from '../utils/circuitSolver';
+import {
+  createClearedCircuitState,
+  createInitialCircuitState,
+  loadCircuitState,
+} from '../utils/circuitStorage';
 import { evaluateExperimentCircuit } from '../utils/experimentEvaluator';
 import { formatTwoDecimals } from '../utils/calculations';
 
@@ -37,19 +42,22 @@ const DEFAULT_SLOTS = [
 
 export default function CircuitBuilder({
   onRecordHistory,
+  circuitState: controlledCircuitState,
+  onUpdateCircuitState,
   guidedState,
   onSelectGuidedExperiment,
   onRecordGuidedEvaluation,
   onUpdateExp3Readings,
   onResetGuidedProgress,
 }) {
-  const initialPreset = useMemo(() => createBuilderPreset('A'), []);
-  const [components, setComponents] = useState(initialPreset.components);
-  const [wires, setWires] = useState(initialPreset.wires);
-  const [isSimulating, setIsSimulating] = useState(true);
+  const [localCircuitState, setLocalCircuitState] = useState(loadCircuitState);
+  const circuitState = controlledCircuitState ?? localCircuitState;
+  const updateCircuitState = onUpdateCircuitState ?? setLocalCircuitState;
+
+  const { components, wires, isSimulating, activePreset } = circuitState;
+
   const [toolMode, setToolMode] = useState('select'); // 'select' | 'wire'
   const [selectedItem, setSelectedItem] = useState(null);
-  const [activePreset, setActivePreset] = useState('A'); // 'A' | 'B' | 'series' | 'parallel' | null
   const [guideTab, setGuideTab] = useState('series'); // 'single' | 'series' | 'parallel'
   const [savedNotice, setSavedNotice] = useState(false);
   const [lastEvaluation, setLastEvaluation] = useState(null);
@@ -67,23 +75,42 @@ export default function CircuitBuilder({
   const makeId = (prefix) =>
     `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-  const handleDropComponent = useCallback((type, x, y) => {
-    const def = COMPONENT_DEFS[type];
-    if (!def) return;
-    const pos = clampToCanvas(x, y);
-    const newComp = {
-      id: makeId(type.slice(0, 3)),
-      type,
-      x: pos.x,
-      y: pos.y,
-      rotation: type === 'battery' || type === 'resistor' || type === 'voltmeter' ? 90 : 0,
-      ...def.defaultProps,
-    };
-    setComponents((prev) => [...prev, newComp]);
-    setSelectedItem({ kind: 'component', id: newComp.id });
-    setToolMode('select');
-    setActivePreset(null);
-  }, []);
+  const setIsSimulating = useCallback(
+    (nextVal) => {
+      updateCircuitState((prev) => ({
+        ...prev,
+        isSimulating: typeof nextVal === 'function' ? nextVal(prev.isSimulating) : Boolean(nextVal),
+      }));
+    },
+    [updateCircuitState]
+  );
+
+  const handleDropComponent = useCallback(
+    (type, x, y) => {
+      const def = COMPONENT_DEFS[type];
+      if (!def) return;
+      const pos = clampToCanvas(x, y);
+      const newComp = {
+        id: makeId(type.slice(0, 3)),
+        type,
+        x: pos.x,
+        y: pos.y,
+        rotation: type === 'battery' || type === 'resistor' || type === 'voltmeter' ? 90 : 0,
+        ...def.defaultProps,
+      };
+      updateCircuitState((prev) => ({
+        ...prev,
+        initialized: true,
+        cleared: false,
+        components: [...prev.components, newComp],
+        isSimulating: prev.cleared ? true : prev.isSimulating,
+        activePreset: null,
+      }));
+      setSelectedItem({ kind: 'component', id: newComp.id });
+      setToolMode('select');
+    },
+    [updateCircuitState]
+  );
 
   const handleAddComponentFromToolbox = useCallback(
     (type) => {
@@ -94,52 +121,102 @@ export default function CircuitBuilder({
     [components.length, handleDropComponent]
   );
 
-  const handleMoveComponent = useCallback((id, x, y) => {
-    setComponents((prev) => prev.map((c) => (c.id === id ? { ...c, x, y } : c)));
-  }, []);
+  const handleMoveComponent = useCallback(
+    (id, x, y) => {
+      updateCircuitState((prev) => ({
+        ...prev,
+        components: prev.components.map((c) => (c.id === id ? { ...c, x, y } : c)),
+      }));
+    },
+    [updateCircuitState]
+  );
 
-  const handleRotateComponent = useCallback((id) => {
-    setComponents((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, rotation: ((c.rotation || 0) + 90) % 360 } : c))
-    );
-  }, []);
+  const handleRotateComponent = useCallback(
+    (id) => {
+      updateCircuitState((prev) => ({
+        ...prev,
+        components: prev.components.map((c) =>
+          c.id === id ? { ...c, rotation: ((c.rotation || 0) + 90) % 360 } : c
+        ),
+      }));
+    },
+    [updateCircuitState]
+  );
 
-  const handleToggleSwitch = useCallback((id) => {
-    setComponents((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, closed: !c.closed } : c))
-    );
-  }, []);
+  const handleToggleSwitch = useCallback(
+    (id) => {
+      updateCircuitState((prev) => ({
+        ...prev,
+        components: prev.components.map((c) => (c.id === id ? { ...c, closed: !c.closed } : c)),
+      }));
+    },
+    [updateCircuitState]
+  );
 
-  const handleUpdateComponentProps = useCallback((id, updates) => {
-    setComponents((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)));
-    setActivePreset(null);
-  }, []);
+  const handleUpdateComponentProps = useCallback(
+    (id, updates) => {
+      updateCircuitState((prev) => ({
+        ...prev,
+        components: prev.components.map((c) => (c.id === id ? { ...c, ...updates } : c)),
+        activePreset: null,
+      }));
+    },
+    [updateCircuitState]
+  );
 
-  const handleDeleteComponent = useCallback((id) => {
-    setComponents((prev) => prev.filter((c) => c.id !== id));
-    setWires((prev) =>
-      prev.filter((w) => !w.from.startsWith(`${id}:`) && !w.to.startsWith(`${id}:`))
-    );
-    setSelectedItem(null);
-    setActivePreset(null);
-  }, []);
+  const handleDeleteComponent = useCallback(
+    (id) => {
+      updateCircuitState((prev) => {
+        const nextComponents = prev.components.filter((c) => c.id !== id);
+        const nextWires = prev.wires.filter(
+          (w) => !w.from.startsWith(`${id}:`) && !w.to.startsWith(`${id}:`)
+        );
+        const empty = nextComponents.length === 0 && nextWires.length === 0;
+        return {
+          ...prev,
+          initialized: true,
+          cleared: empty,
+          components: nextComponents,
+          wires: nextWires,
+          isSimulating: empty ? false : prev.isSimulating,
+          activePreset: null,
+        };
+      });
+      setSelectedItem(null);
+    },
+    [updateCircuitState]
+  );
 
-  const handleAddWire = useCallback((from, to) => {
-    setWires((prev) => {
-      const duplicate = prev.some(
-        (w) => (w.from === from && w.to === to) || (w.from === to && w.to === from)
-      );
-      if (duplicate) return prev;
-      return [...prev, { id: makeId('w'), from, to }];
-    });
-    setActivePreset(null);
-  }, []);
+  const handleAddWire = useCallback(
+    (from, to) => {
+      updateCircuitState((prev) => {
+        const duplicate = prev.wires.some(
+          (w) => (w.from === from && w.to === to) || (w.from === to && w.to === from)
+        );
+        if (duplicate) return prev;
+        return {
+          ...prev,
+          initialized: true,
+          cleared: false,
+          wires: [...prev.wires, { id: makeId('w'), from, to }],
+          activePreset: null,
+        };
+      });
+    },
+    [updateCircuitState]
+  );
 
-  const handleDeleteWire = useCallback((id) => {
-    setWires((prev) => prev.filter((w) => w.id !== id));
-    setSelectedItem(null);
-    setActivePreset(null);
-  }, []);
+  const handleDeleteWire = useCallback(
+    (id) => {
+      updateCircuitState((prev) => ({
+        ...prev,
+        wires: prev.wires.filter((w) => w.id !== id),
+        activePreset: null,
+      }));
+      setSelectedItem(null);
+    },
+    [updateCircuitState]
+  );
 
   const loadPresetAndLog = (presetKey) => {
     let preset;
@@ -154,12 +231,17 @@ export default function CircuitBuilder({
       setGuideTab('single');
     }
 
-    setComponents(preset.components);
-    setWires(preset.wires);
-    setIsSimulating(true);
+    updateCircuitState({
+      initialized: true,
+      cleared: false,
+      components: preset.components,
+      wires: preset.wires,
+      isSimulating: true,
+      activePreset: presetKey,
+    });
     setSelectedItem(null);
     setToolMode('select');
-    setActivePreset(presetKey);
+    setLastEvaluation(null);
 
     if (onRecordHistory) {
       const solved = solveCircuit(preset.components, preset.wires);
@@ -180,22 +262,18 @@ export default function CircuitBuilder({
   };
 
   const handleResetCircuit = () => {
-    const preset = createBuilderPreset('A');
-    setComponents(preset.components);
-    setWires(preset.wires);
-    setIsSimulating(true);
+    updateCircuitState(createInitialCircuitState());
     setSelectedItem(null);
     setToolMode('select');
-    setActivePreset('A');
     setGuideTab('single');
+    setLastEvaluation(null);
   };
 
   const handleClearCanvas = () => {
-    setComponents([]);
-    setWires([]);
+    updateCircuitState(createClearedCircuitState());
     setSelectedItem(null);
     setToolMode('select');
-    setActivePreset(null);
+    setLastEvaluation(null);
   };
 
   const handleSaveRun = () => {

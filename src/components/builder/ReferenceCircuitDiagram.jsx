@@ -3,6 +3,7 @@ import React from 'react';
 /**
  * Clean textbook SVG reference diagrams shown in detailed feedback when a learner's
  * guided experiment circuit has wiring or meter-placement errors.
+ * Note: Educational guide only — learners may place components anywhere on the canvas.
  */
 export default function ReferenceCircuitDiagram({ experimentId }) {
   const showVoltmeter = experimentId === 'exp2';
@@ -33,6 +34,16 @@ export default function ReferenceCircuitDiagram({ experimentId }) {
         <line x1="242" y1="168" x2="65" y2="168" stroke="#10233F" strokeWidth="2.5" />
         <line x1="65" y1="42" x2="65" y2="88" stroke="#10233F" strokeWidth="2.5" />
         <line x1="65" y1="122" x2="65" y2="168" stroke="#10233F" strokeWidth="2.5" />
+
+        {/* Conventional Current Direction Arrows */}
+        <polygon points="106,37 115,42 106,47" fill="#19A66A" />
+        <text x="108" y="30" fontSize="9.5" fontWeight="700" fill="#19A66A" textAnchor="middle">
+          I →
+        </text>
+        <polygon points="158,163 149,168 158,173" fill="#19A66A" />
+        <text x="154" y="185" fontSize="9.5" fontWeight="700" fill="#19A66A" textAnchor="middle">
+          ← I
+        </text>
 
         {/* Battery */}
         <line x1="48" y1="88" x2="82" y2="88" stroke="#1769E0" strokeWidth="3" />

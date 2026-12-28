@@ -13,6 +13,7 @@ import {
   calculateCurrent,
   getActivePreset,
 } from './utils/calculations';
+import { loadCircuitState, saveCircuitState } from './utils/circuitStorage';
 
 const HISTORY_STORAGE_KEY = 'virtual_lab_x_experiment_history';
 const GUIDED_STORAGE_KEY = 'virtual_lab_x_guided_progress_v1';
@@ -88,6 +89,7 @@ export default function App() {
   const [prevResistance, setPrevResistance] = useState(null);
   const [history, setHistory] = useState(loadStoredHistory);
   const [guidedState, setGuidedState] = useState(loadGuidedState);
+  const [circuitState, setCircuitState] = useState(loadCircuitState);
 
   useEffect(() => {
     try {
@@ -104,6 +106,10 @@ export default function App() {
       // Ignore storage quota errors gracefully
     }
   }, [guidedState]);
+
+  useEffect(() => {
+    saveCircuitState(circuitState);
+  }, [circuitState]);
 
   const current = calculateCurrent(voltage, resistance);
 
@@ -234,6 +240,14 @@ export default function App() {
     setGuidedState(DEFAULT_GUIDED_STATE);
   }, []);
 
+  const handleUpdateCircuitState = useCallback((updater) => {
+    setCircuitState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      saveCircuitState(next);
+      return next;
+    });
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-[#172B4D] flex flex-col lg:flex-row">
       <Sidebar activePage={activePage} onNavigate={setActivePage} />
@@ -261,6 +275,8 @@ export default function App() {
           {activePage === 'builder' && (
             <CircuitBuilder
               onRecordHistory={recordHistoryEntry}
+              circuitState={circuitState}
+              onUpdateCircuitState={handleUpdateCircuitState}
               guidedState={guidedState}
               onSelectGuidedExperiment={handleSelectGuidedExperiment}
               onRecordGuidedEvaluation={handleRecordGuidedEvaluation}

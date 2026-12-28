@@ -13,6 +13,7 @@ import {
 import {
   GUIDED_EXPERIMENTS,
   getExperimentChecklist,
+  evaluateExperimentCircuit,
 } from '../../utils/experimentEvaluator';
 import { formatTwoDecimals } from '../../utils/calculations';
 import ReferenceCircuitDiagram from './ReferenceCircuitDiagram';
@@ -51,17 +52,8 @@ export default function GuidedExperiments({
     ) / GUIDED_EXPERIMENTS.length
   );
 
-  // Determine if current live circuit is valid for Experiment 3 capture
-  const batteries = components.filter((c) => c.type === 'battery');
-  const resistors = components.filter((c) => c.type === 'resistor');
-  const ammeters = components.filter((c) => c.type === 'ammeter');
-  const canCaptureExp3 =
-    batteries.length === 1 &&
-    resistors.length === 1 &&
-    ammeters.length === 1 &&
-    solver.isCompleteLoop &&
-    solver.ammeterConnectedInSeries &&
-    solver.warnings.length === 0;
+  // Determine if current live circuit is valid for Experiment 3 capture via actual evaluation
+  const canCaptureExp3 = evaluateExperimentCircuit('exp1', components, wires).passed;
 
   const currentEval =
     lastEvaluation && lastEvaluation.experimentId === activeExpId ? lastEvaluation : null;
@@ -174,7 +166,7 @@ export default function GuidedExperiments({
                   Automatic Circuit Verification Checklist
                 </span>
                 <span className="text-xs font-bold text-[#1769E0]">
-                  {checklist.completedCount} / {checklist.totalCount} Verified
+                  {checklist.completedCount} / {checklist.totalCount} Verified ({checklist.progressPercent}%)
                 </span>
               </div>
 
@@ -183,33 +175,54 @@ export default function GuidedExperiments({
                 <div
                   className="h-full bg-[#19A66A] transition-all duration-300"
                   style={{
-                    width: `${Math.round((checklist.completedCount / checklist.totalCount) * 100)}%`,
+                    width: `${checklist.progressPercent}%`,
                   }}
                 />
               </div>
 
-              {/* Read-only Auto-Verified Steps */}
+              {/* Read-only Auto-Verified Steps (Completed / Incorrect / Pending) */}
               <div className="space-y-1.5 pt-1">
-                {checklist.steps.map((step, idx) => (
-                  <div
-                    key={step.id}
-                    aria-label={`${step.label}: ${step.done ? 'Verified' : 'Incomplete'}`}
-                    className={`flex items-start gap-2.5 px-3 py-2 rounded border text-xs ${
-                      step.done
-                        ? 'bg-[#EAF8F1] border-[#BDE8D2] text-[#125B3B]'
-                        : 'bg-[#F9FBFD] border-[#E6ECF5] text-[#172B4D]'
-                    }`}
-                  >
-                    {step.done ? (
-                      <CheckCircle2 className="w-4 h-4 text-[#19A66A] shrink-0 mt-0.5" />
-                    ) : (
-                      <span className="w-4 h-4 rounded-full border-2 border-[#B8C4D4] shrink-0 mt-0.5" />
-                    )}
-                    <span>
-                      <strong>Step {idx + 1}:</strong> {step.label}
-                    </span>
-                  </div>
-                ))}
+                {checklist.steps.map((step, idx) => {
+                  const isCompleted = step.status === 'completed';
+                  const isIncorrect = step.status === 'incorrect';
+                  return (
+                    <div
+                      key={step.id}
+                      aria-label={`${step.label}: ${step.status}`}
+                      className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded border text-xs ${
+                        isCompleted
+                          ? 'bg-[#EAF8F1] border-[#BDE8D2] text-[#125B3B]'
+                          : isIncorrect
+                            ? 'bg-[#FDF0F0] border-[#F2C6C6] text-[#8F2828]'
+                            : 'bg-[#F9FBFD] border-[#E6ECF5] text-[#172B4D]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        {isCompleted ? (
+                          <CheckCircle2 className="w-4 h-4 text-[#19A66A] shrink-0 mt-0.5" />
+                        ) : isIncorrect ? (
+                          <AlertTriangle className="w-4 h-4 text-[#D64545] shrink-0 mt-0.5" />
+                        ) : (
+                          <span className="w-4 h-4 rounded-full border-2 border-[#B8C4D4] shrink-0 mt-0.5" />
+                        )}
+                        <span>
+                          <strong>Step {idx + 1}:</strong> {step.label}
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                          isCompleted
+                            ? 'bg-white text-[#126E47] border border-[#BDE8D2]'
+                            : isIncorrect
+                              ? 'bg-white text-[#B83232] border border-[#F2C6C6]'
+                              : 'bg-white text-[#66758A] border border-[#DCE3ED]'
+                        }`}
+                      >
+                        {isCompleted ? 'Completed' : isIncorrect ? 'Incorrect' : 'Pending'}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
