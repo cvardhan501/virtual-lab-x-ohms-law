@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #f5f7fa;
+    color: #172b4d;
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Custom accessible range slider styling matching academic engineering palette */
+input[type='range'].lab-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: #dce3ed;
+  outline: none;
+}
+
+input[type='range'].lab-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #1769e0;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(16, 35, 63, 0.28);
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+input[type='range'].lab-slider::-webkit-slider-thumb:hover {
+  background: #1256bd;
+  transform: scale(1.06);
+}
+
+input[type='range'].lab-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #1769e0;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(16, 35, 63, 0.28);
+  cursor: pointer;
+}
+
+/* Subtle decorative current flow dash animation along circuit loop */
+@keyframes flowDash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes flowDashReverse {
+  to {
+    stroke-dashoffset: 28;
+  }
+}
+
+.circuit-flow-animate {
+  animation: flowDash var(--flow-duration, 1.4s) linear infinite;
+}
+
+.circuit-flow-animate-reverse {
+  animation: flowDashReverse var(--flow-duration, 1.4s) linear infinite;
+}

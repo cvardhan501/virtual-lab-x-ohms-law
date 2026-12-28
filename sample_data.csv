@@ -1,0 +1,3 @@
+Experiment,Voltage (V),Resistance (Ohm),Current (A),Observation
+Experiment A,6 V,2 Ohm,3.00 A,Baseline low resistance at 6 V results in higher current (3.00 A).
+Experiment B,6 V,6 Ohm,1.00 A,Increasing resistance from 2 Ohm to 6 Ohm at constant 6 V reduces current from 3.00 A to 1.00 A.
