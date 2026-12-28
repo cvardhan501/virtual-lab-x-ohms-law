@@ -14,50 +14,21 @@ import {
   getActivePreset,
 } from './utils/calculations';
 import { loadCircuitState, saveCircuitState } from './utils/circuitStorage';
+import {
+  DEFAULT_GUIDED_STATE,
+  loadGuidedState,
+  saveGuidedState,
+  selectGuidedExperiment,
+  startExperimentState,
+  pauseExperimentState,
+  resumeExperimentState,
+  resetExperimentState,
+  recordExperimentEvaluation,
+  tickExperimentTimer,
+} from './utils/guidedState';
 
 const HISTORY_STORAGE_KEY = 'virtual_lab_x_experiment_history';
-const GUIDED_STORAGE_KEY = 'virtual_lab_x_guided_progress_v1';
 const MAX_HISTORY_ENTRIES = 200;
-
-const DEFAULT_GUIDED_STATE = {
-  activeExperimentId: 'exp1',
-  experiments: {
-    exp1: { completed: false, score: 0, attempts: 0, completedAt: null },
-    exp2: { completed: false, score: 0, attempts: 0, completedAt: null },
-    exp3: { completed: false, score: 0, attempts: 0, completedAt: null },
-  },
-  exp3Readings: [],
-};
-
-function loadGuidedState() {
-  try {
-    const raw = localStorage.getItem(GUIDED_STORAGE_KEY);
-    if (!raw) return DEFAULT_GUIDED_STATE;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return DEFAULT_GUIDED_STATE;
-    return {
-      activeExperimentId: ['exp1', 'exp2', 'exp3'].includes(parsed.activeExperimentId)
-        ? parsed.activeExperimentId
-        : 'exp1',
-      experiments: {
-        exp1: { ...DEFAULT_GUIDED_STATE.experiments.exp1, ...(parsed.experiments?.exp1 || {}) },
-        exp2: { ...DEFAULT_GUIDED_STATE.experiments.exp2, ...(parsed.experiments?.exp2 || {}) },
-        exp3: { ...DEFAULT_GUIDED_STATE.experiments.exp3, ...(parsed.experiments?.exp3 || {}) },
-      },
-      exp3Readings: Array.isArray(parsed.exp3Readings)
-        ? parsed.exp3Readings.filter(
-            (r) =>
-              r &&
-              Number.isFinite(Number(r.voltage)) &&
-              Number.isFinite(Number(r.resistance)) &&
-              Number.isFinite(Number(r.current))
-          )
-        : [],
-    };
-  } catch {
-    return DEFAULT_GUIDED_STATE;
-  }
-}
 
 function loadStoredHistory() {
   try {
@@ -100,16 +71,25 @@ export default function App() {
   }, [history]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(GUIDED_STORAGE_KEY, JSON.stringify(guidedState));
-    } catch {
-      // Ignore storage quota errors gracefully
-    }
+    saveGuidedState(guidedState);
   }, [guidedState]);
 
   useEffect(() => {
     saveCircuitState(circuitState);
   }, [circuitState]);
+
+  // Run elapsed-time counter only while on Circuit Builder and active experiment is In Progress
+  const activeGuidedExpStatus =
+    guidedState.experiments?.[guidedState.activeExperimentId]?.status;
+  useEffect(() => {
+    if (activePage !== 'builder' || activeGuidedExpStatus !== 'in_progress') {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setGuidedState((prev) => tickExperimentTimer(prev));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [activePage, activeGuidedExpStatus]);
 
   const current = calculateCurrent(voltage, resistance);
 
@@ -183,38 +163,30 @@ export default function App() {
   };
 
   const handleSelectGuidedExperiment = useCallback((expId) => {
-    setGuidedState((prev) => ({
-      ...prev,
-      activeExperimentId: expId,
-    }));
+    setGuidedState((prev) => selectGuidedExperiment(prev, expId));
+  }, []);
+
+  const handleStartGuidedExperiment = useCallback((expId) => {
+    setGuidedState((prev) => startExperimentState(prev, expId));
+  }, []);
+
+  const handlePauseGuidedExperiment = useCallback((expId) => {
+    setGuidedState((prev) => pauseExperimentState(prev, expId));
+  }, []);
+
+  const handleResumeGuidedExperiment = useCallback((expId) => {
+    setGuidedState((prev) => resumeExperimentState(prev, expId));
+  }, []);
+
+  const handleResetGuidedExperiment = useCallback((expId) => {
+    setGuidedState((prev) => resetExperimentState(prev, expId));
   }, []);
 
   const handleRecordGuidedEvaluation = useCallback(
     (expId, evaluation) => {
       const wasAlreadyCompleted = Boolean(guidedState.experiments?.[expId]?.completed);
 
-      setGuidedState((prev) => {
-        const existing = prev.experiments[expId] || {
-          completed: false,
-          score: 0,
-          attempts: 0,
-          completedAt: null,
-        };
-        const isNowCompleted = existing.completed || evaluation.passed;
-        return {
-          ...prev,
-          experiments: {
-            ...prev.experiments,
-            [expId]: {
-              completed: isNowCompleted,
-              score: Math.max(existing.score || 0, evaluation.score || 0),
-              attempts: (existing.attempts || 0) + 1,
-              completedAt:
-                existing.completedAt || (evaluation.passed ? new Date().toLocaleString() : null),
-            },
-          },
-        };
-      });
+      setGuidedState((prev) => recordExperimentEvaluation(prev, expId, evaluation));
 
       // Log unique completion milestone to Experiment History (never duplicated)
       if (!wasAlreadyCompleted && evaluation.passed && evaluation.measurements) {
@@ -279,6 +251,10 @@ export default function App() {
               onUpdateCircuitState={handleUpdateCircuitState}
               guidedState={guidedState}
               onSelectGuidedExperiment={handleSelectGuidedExperiment}
+              onStartGuidedExperiment={handleStartGuidedExperiment}
+              onPauseGuidedExperiment={handlePauseGuidedExperiment}
+              onResumeGuidedExperiment={handleResumeGuidedExperiment}
+              onResetGuidedExperiment={handleResetGuidedExperiment}
               onRecordGuidedEvaluation={handleRecordGuidedEvaluation}
               onUpdateExp3Readings={handleUpdateExp3Readings}
               onResetGuidedProgress={handleResetGuidedProgress}

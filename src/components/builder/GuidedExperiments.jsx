@@ -5,18 +5,43 @@ import {
   XCircle,
   AlertTriangle,
   ArrowRight,
+  ArrowLeft,
   Wrench,
   RotateCcw,
   Award,
   PlusCircle,
+  Play,
+  Pause,
+  Sliders,
+  Clock,
 } from 'lucide-react';
 import {
   GUIDED_EXPERIMENTS,
   getExperimentChecklist,
   evaluateExperimentCircuit,
 } from '../../utils/experimentEvaluator';
+import { formatElapsedTime } from '../../utils/guidedState';
 import { formatTwoDecimals } from '../../utils/calculations';
 import ReferenceCircuitDiagram from './ReferenceCircuitDiagram';
+
+const STATUS_BADGE = {
+  not_started: {
+    label: 'Not Started',
+    classes: 'bg-[#F5F7FA] text-[#66758A] border-[#DCE3ED]',
+  },
+  in_progress: {
+    label: 'In Progress',
+    classes: 'bg-[#EAF3FF] text-[#1769E0] border-[#BFD7F8]',
+  },
+  paused: {
+    label: 'Paused',
+    classes: 'bg-[#FFF8E6] text-[#7D5A00] border-[#F2DC9B]',
+  },
+  completed: {
+    label: 'Completed',
+    classes: 'bg-[#EAF8F1] text-[#126E47] border-[#BDE8D2]',
+  },
+};
 
 export default function GuidedExperiments({
   components,
@@ -25,6 +50,10 @@ export default function GuidedExperiments({
   guidedState,
   lastEvaluation,
   onSelectExperiment,
+  onStartExperiment,
+  onPauseExperiment,
+  onResumeExperiment,
+  onResetExperiment,
   onCheckCircuit,
   onCaptureExp3Setting,
   onClearExp3Settings,
@@ -32,9 +61,17 @@ export default function GuidedExperiments({
   onResetGuidedProgress,
 }) {
   const activeExpId = guidedState.activeExperimentId || 'exp1';
-  const activeExp =
-    GUIDED_EXPERIMENTS.find((e) => e.id === activeExpId) || GUIDED_EXPERIMENTS[0];
+  const activeIdx = GUIDED_EXPERIMENTS.findIndex((e) => e.id === activeExpId);
+  const activeExp = GUIDED_EXPERIMENTS[activeIdx] || GUIDED_EXPERIMENTS[0];
+  const prevExp = activeIdx > 0 ? GUIDED_EXPERIMENTS[activeIdx - 1] : null;
+  const nextExp =
+    activeIdx >= 0 && activeIdx + 1 < GUIDED_EXPERIMENTS.length
+      ? GUIDED_EXPERIMENTS[activeIdx + 1]
+      : null;
+
   const expProgress = guidedState.experiments?.[activeExpId] || {};
+  const expStatus = expProgress.status || (expProgress.completed ? 'completed' : 'not_started');
+  const statusInfo = STATUS_BADGE[expStatus] || STATUS_BADGE.not_started;
   const exp3Readings = guidedState.exp3Readings || [];
 
   const checklist = getExperimentChecklist(activeExpId, components, wires, {
@@ -47,20 +84,28 @@ export default function GuidedExperiments({
   ).length;
   const totalScore = Math.round(
     GUIDED_EXPERIMENTS.reduce(
-      (sum, e) => sum + (guidedState.experiments?.[e.id]?.score || 0),
+      (sum, e) => sum + (guidedState.experiments?.[e.id]?.bestScore || 0),
       0
     ) / GUIDED_EXPERIMENTS.length
   );
 
   // Determine if current live circuit is valid for Experiment 3 capture via actual evaluation
-  const canCaptureExp3 = evaluateExperimentCircuit('exp1', components, wires).passed;
+  const canCaptureExp3 =
+    expStatus !== 'paused' && evaluateExperimentCircuit('exp1', components, wires).passed;
 
   const currentEval =
     lastEvaluation && lastEvaluation.experimentId === activeExpId ? lastEvaluation : null;
 
-  const nextExpIndex = GUIDED_EXPERIMENTS.findIndex((e) => e.id === activeExpId) + 1;
-  const nextExp =
-    nextExpIndex < GUIDED_EXPERIMENTS.length ? GUIDED_EXPERIMENTS[nextExpIndex] : null;
+  const canStart = expStatus === 'not_started';
+  const canPause = expStatus === 'in_progress';
+  const canResume = expStatus === 'paused';
+  const canResetExp =
+    expStatus !== 'not_started' ||
+    (expProgress.attempts || 0) > 0 ||
+    (expProgress.elapsedSeconds || 0) > 0 ||
+    (activeExpId === 'exp3' && exp3Readings.length > 0);
+  const canCheck = expStatus !== 'paused';
+  const canNext = Boolean(nextExp && expProgress.completed);
 
   return (
     <section className="bg-white border border-[#DCE3ED] rounded-lg shadow-sm overflow-hidden">
@@ -77,7 +122,7 @@ export default function GuidedExperiments({
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#18365B] border border-[#2C5282] text-[#EAF3FF] font-semibold">
             <Award className="w-3.5 h-3.5 text-[#FFD166]" />
             <span>
-              {completedCount} / {GUIDED_EXPERIMENTS.length} Completed • Score: {totalScore}%
+              {completedCount} / {GUIDED_EXPERIMENTS.length} Completed • Overall Score: {totalScore}%
             </span>
           </span>
           {completedCount > 0 && (
@@ -85,22 +130,23 @@ export default function GuidedExperiments({
               type="button"
               onClick={onResetGuidedProgress}
               className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#18365B] hover:bg-[#234C80] text-[#C8D8EE] hover:text-white text-[11px] transition-colors"
-              title="Reset saved guided experiment progress"
+              title="Reset all saved guided experiment progress"
             >
               <RotateCcw className="w-3 h-3" />
-              <span>Reset Progress</span>
+              <span>Reset All Progress</span>
             </button>
           )}
         </div>
       </div>
 
       <div className="p-4 space-y-4">
-        {/* 1. Experiment Selector Tabs */}
+        {/* 1. Experiment Selection */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {GUIDED_EXPERIMENTS.map((exp) => {
             const isSelected = exp.id === activeExpId;
             const prog = guidedState.experiments?.[exp.id];
-            const isDone = Boolean(prog?.completed);
+            const st = prog?.status || (prog?.completed ? 'completed' : 'not_started');
+            const badge = STATUS_BADGE[st] || STATUS_BADGE.not_started;
 
             return (
               <button
@@ -115,20 +161,11 @@ export default function GuidedExperiments({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#10233F]">{exp.shortTitle}</span>
-                  {isDone ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#EAF8F1] text-[#126E47] border border-[#BDE8D2]">
-                      <CheckCircle2 className="w-3 h-3" />
-                      100%
-                    </span>
-                  ) : prog?.attempts > 0 ? (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FFF8E6] text-[#7D5A00] border border-[#F2DC9B]">
-                      In Progress
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-white text-[#66758A] border border-[#DCE3ED]">
-                      Pending
-                    </span>
-                  )}
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border ${badge.classes}`}
+                  >
+                    {prog?.completed ? `${prog.bestScore || 100}%` : badge.label}
+                  </span>
                 </div>
                 <p className="text-[11px] text-[#66758A] mt-1 line-clamp-2">{exp.objective}</p>
               </button>
@@ -136,17 +173,17 @@ export default function GuidedExperiments({
           })}
         </div>
 
-        {/* 2. Instructions + Automatic Non-Fakeable Checklist */}
+        {/* 2. Instructions + Dynamic Checklist */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left: Experiment Instructions */}
           <div className="lg:col-span-5 bg-[#F5F7FA] border border-[#DCE3ED] rounded-md p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-sm font-bold text-[#10233F]">{activeExp.title}</h4>
-              {expProgress.completed && (
-                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#19A66A] text-white">
-                  Completed
-                </span>
-              )}
+              <span
+                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border ${statusInfo.classes}`}
+              >
+                {statusInfo.label}
+              </span>
             </div>
             <p className="text-xs text-[#18365B] leading-relaxed">{activeExp.objective}</p>
             <ol className="list-decimal list-inside space-y-1.5 text-xs text-[#172B4D] pt-1">
@@ -158,7 +195,7 @@ export default function GuidedExperiments({
             </ol>
           </div>
 
-          {/* Right: Dynamic Auto-Verified Checklist + Check My Circuit */}
+          {/* Right: Dynamic Auto-Verified Checklist */}
           <div className="lg:col-span-7 flex flex-col justify-between gap-3 border border-[#DCE3ED] rounded-md p-3.5 bg-white">
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -170,17 +207,13 @@ export default function GuidedExperiments({
                 </span>
               </div>
 
-              {/* Progress Bar */}
               <div className="w-full h-2 bg-[#E6ECF5] rounded-full overflow-hidden">
                 <div
                   className="h-full bg-[#19A66A] transition-all duration-300"
-                  style={{
-                    width: `${checklist.progressPercent}%`,
-                  }}
+                  style={{ width: `${checklist.progressPercent}%` }}
                 />
               </div>
 
-              {/* Read-only Auto-Verified Steps (Completed / Incorrect / Pending) */}
               <div className="space-y-1.5 pt-1">
                 {checklist.steps.map((step, idx) => {
                   const isCompleted = step.status === 'completed';
@@ -297,34 +330,195 @@ export default function GuidedExperiments({
                   </button>
                   {!canCaptureExp3 && (
                     <span className="text-[11px] text-[#66758A]">
-                      Build a valid closed series loop to capture readings.
+                      {expStatus === 'paused'
+                        ? 'Resume experiment to capture readings.'
+                        : 'Build a valid closed series loop to capture readings.'}
                     </span>
                   )}
                 </div>
               </div>
             )}
-
-            {/* Prominent Check My Circuit Button */}
-            <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-[11px] text-[#66758A]">
-                {expProgress.attempts > 0
-                  ? `Attempts: ${expProgress.attempts} • Best Score: ${expProgress.score || 0}%`
-                  : 'Evaluates real components, terminals, and graph topology.'}
-              </div>
-
-              <button
-                type="button"
-                onClick={onCheckCircuit}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md text-sm font-bold bg-[#1769E0] hover:bg-[#145BC4] text-white shadow-sm transition-colors"
-              >
-                <ClipboardCheck className="w-4 h-4" />
-                <span>Check My Circuit</span>
-              </button>
-            </div>
           </div>
         </div>
 
-        {/* 3. Detailed Circuit Evaluation Result */}
+        {/* 3. Dedicated Experiment Controls Panel */}
+        <div className="border border-[#DCE3ED] rounded-lg bg-[#F9FBFD] overflow-hidden">
+          <div className="bg-[#18365B] text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sliders className="w-3.5 h-3.5 text-[#69A7FF]" />
+              <h4 className="text-xs font-bold uppercase tracking-wider">
+                Experiment Controls — {activeExp.shortTitle}
+              </h4>
+            </div>
+            <span
+              className={`text-[11px] font-bold px-2 py-0.5 rounded border ${statusInfo.classes}`}
+            >
+              Status: {statusInfo.label}
+            </span>
+          </div>
+
+          <div className="p-3.5 space-y-3">
+            {/* Experiment Metrics Row */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+              <div className="bg-white border border-[#DCE3ED] rounded px-3 py-2">
+                <div className="text-[10px] font-semibold uppercase text-[#66758A]">Status</div>
+                <div className="font-bold text-[#10233F] mt-0.5">{statusInfo.label}</div>
+              </div>
+              <div className="bg-white border border-[#DCE3ED] rounded px-3 py-2">
+                <div className="text-[10px] font-semibold uppercase text-[#66758A]">Attempts</div>
+                <div className="font-bold text-[#10233F] mt-0.5">{expProgress.attempts || 0}</div>
+              </div>
+              <div className="bg-white border border-[#DCE3ED] rounded px-3 py-2">
+                <div className="text-[10px] font-semibold uppercase text-[#66758A]">Best Score</div>
+                <div className="font-bold text-[#19A66A] mt-0.5">{expProgress.bestScore || 0}%</div>
+              </div>
+              <div className="bg-white border border-[#DCE3ED] rounded px-3 py-2">
+                <div className="text-[10px] font-semibold uppercase text-[#66758A]">
+                  Current / Checklist
+                </div>
+                <div className="font-bold text-[#1769E0] mt-0.5">
+                  {expProgress.currentScore || 0}% • {checklist.progressPercent}%
+                </div>
+              </div>
+              <div className="bg-white border border-[#DCE3ED] rounded px-3 py-2 col-span-2 sm:col-span-1">
+                <div className="text-[10px] font-semibold uppercase text-[#66758A] flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  <span>Elapsed Time</span>
+                </div>
+                <div className="font-bold text-[#10233F] mt-0.5 font-mono">
+                  {formatElapsedTime(expProgress.elapsedSeconds || 0)}
+                </div>
+              </div>
+            </div>
+
+            {/* Experiment Control Buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!canStart}
+                  onClick={() => onStartExperiment(activeExpId)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold transition-colors ${
+                    canStart
+                      ? 'bg-[#19A66A] hover:bg-[#158E5A] text-white shadow-sm'
+                      : 'bg-[#E6ECF5] text-[#8A98AC] cursor-not-allowed'
+                  }`}
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Start Experiment</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canPause}
+                  onClick={() => onPauseExperiment(activeExpId)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold border transition-colors ${
+                    canPause
+                      ? 'bg-[#FFF8E6] border-[#E6B84C] text-[#7D5A00] hover:bg-[#FDF0CC]'
+                      : 'bg-[#F5F7FA] border-[#DCE3ED] text-[#99A5B8] cursor-not-allowed'
+                  }`}
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                  <span>Pause Experiment</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canResume}
+                  onClick={() => onResumeExperiment(activeExpId)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold border transition-colors ${
+                    canResume
+                      ? 'bg-[#1769E0] border-[#1769E0] text-white hover:bg-[#145BC4]'
+                      : 'bg-[#F5F7FA] border-[#DCE3ED] text-[#99A5B8] cursor-not-allowed'
+                  }`}
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Resume Experiment</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canResetExp}
+                  onClick={() => onResetExperiment(activeExpId)}
+                  title="Reset this experiment's attempts, timer, and score without clearing the circuit"
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold border transition-colors ${
+                    canResetExp
+                      ? 'bg-white border-[#DCE3ED] text-[#172B4D] hover:bg-[#F1F5FA]'
+                      : 'bg-[#F5F7FA] border-[#DCE3ED] text-[#99A5B8] cursor-not-allowed'
+                  }`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Experiment</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!prevExp}
+                  onClick={() => prevExp && onSelectExperiment(prevExp.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold border transition-colors ${
+                    prevExp
+                      ? 'bg-white border-[#DCE3ED] text-[#10233F] hover:bg-[#EAF3FF]'
+                      : 'bg-[#F5F7FA] border-[#DCE3ED] text-[#99A5B8] cursor-not-allowed'
+                  }`}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Previous Experiment</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canCheck}
+                  onClick={onCheckCircuit}
+                  title={
+                    canCheck
+                      ? 'Evaluate actual Circuit Builder canvas against this experiment'
+                      : 'Resume Experiment before checking your circuit'
+                  }
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs sm:text-sm font-bold transition-colors ${
+                    canCheck
+                      ? 'bg-[#1769E0] hover:bg-[#145BC4] text-white shadow-sm'
+                      : 'bg-[#DCE3ED] text-[#66758A] cursor-not-allowed'
+                  }`}
+                >
+                  <ClipboardCheck className="w-4 h-4" />
+                  <span>Check My Circuit</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canNext}
+                  onClick={() => nextExp && onSelectExperiment(nextExp.id)}
+                  title={
+                    nextExp
+                      ? expProgress.completed
+                        ? `Go to ${nextExp.shortTitle}`
+                        : 'Complete the current experiment to unlock Next Experiment'
+                      : 'Final experiment'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold border transition-colors ${
+                    canNext
+                      ? 'bg-[#19A66A] border-[#19A66A] text-white hover:bg-[#158E5A]'
+                      : 'bg-[#F5F7FA] border-[#DCE3ED] text-[#99A5B8] cursor-not-allowed'
+                  }`}
+                >
+                  <span>Next Experiment</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {expStatus === 'paused' && (
+              <div className="text-xs text-[#7D5A00] bg-[#FFF8E6] border border-[#F2DC9B] rounded px-3 py-2">
+                Experiment is currently paused. Your circuit on the canvas is preserved—click{' '}
+                <strong>Resume Experiment</strong> to continue timing and evaluation.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 4. Detailed Circuit Evaluation Result & Reference Diagram */}
         {currentEval && (
           <div
             role="status"
@@ -337,7 +531,6 @@ export default function GuidedExperiments({
                   : 'bg-[#FDF0F0] border-[#D64545]'
             }`}
           >
-            {/* Evaluation Header */}
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 {currentEval.passed ? (
@@ -378,7 +571,6 @@ export default function GuidedExperiments({
               </span>
             </div>
 
-            {/* Passed: Live Calculated Values + Proceed */}
             {currentEval.passed && currentEval.measurements && (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
@@ -446,7 +638,6 @@ export default function GuidedExperiments({
               </div>
             )}
 
-            {/* Incorrect: Detailed Issue Breakdown + Reference Diagram + Return to Builder */}
             {!currentEval.passed && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                 <div className="lg:col-span-7 space-y-2.5">
